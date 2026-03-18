@@ -11,33 +11,53 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/hikaruy/llmshield/internal/config"
 	"github.com/hikaruy/llmshield/internal/manifest"
+	"github.com/hikaruy/llmshield/internal/runlog"
 	"github.com/hikaruy/llmshield/internal/vault"
 )
 
 func Run(args []string) error {
+	startedAt := time.Now()
 	if len(args) == 0 {
 		return usageError()
 	}
 
+	var err error
 	switch args[0] {
 	case "init":
-		return runInit(args[1:])
+		err = runInit(args[1:])
 	case "scan":
-		return runScan(args[1:])
+		err = runScan(args[1:])
 	case "hide":
-		return runHide(args[1:])
+		err = runHide(args[1:])
 	case "show":
-		return runShow(args[1:])
+		err = runShow(args[1:])
 	case "status":
-		return runStatus(args[1:])
+		err = runStatus(args[1:])
 	case "run":
-		return runCommand(args[1:])
+		err = runCommand(args[1:])
 	default:
-		return usageError()
+		err = usageError()
 	}
+
+	if root, ok := workspaceFromArgs(args[1:]); ok {
+		cfg := config.Default()
+		if loaded, _, loadErr := config.Load(root); loadErr == nil {
+			cfg = loaded
+		}
+		if logErr := runlog.Append(root, cfg, runlog.Entry{
+			StartedAt: startedAt,
+			EndedAt:   time.Now(),
+			Command:   append([]string{"llmshield"}, args...),
+			Err:       err,
+		}); logErr != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to write log: %v\n", logErr)
+		}
+	}
+	return err
 }
 
 func usageError() error {
@@ -382,4 +402,29 @@ func readGitignore(path string) ([]string, error) {
 		patterns = append(patterns, line)
 	}
 	return patterns, scanner.Err()
+}
+
+func workspaceFromArgs(args []string) (string, bool) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--workspace" || arg == "-workspace":
+			if i+1 >= len(args) {
+				return "", false
+			}
+			return normalizeWorkspace(args[i+1]), true
+		case strings.HasPrefix(arg, "--workspace="):
+			return normalizeWorkspace(strings.TrimPrefix(arg, "--workspace=")), true
+		case strings.HasPrefix(arg, "-workspace="):
+			return normalizeWorkspace(strings.TrimPrefix(arg, "-workspace=")), true
+		}
+	}
+	return "", false
+}
+
+func normalizeWorkspace(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
 }

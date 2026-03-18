@@ -22,6 +22,7 @@ type Config struct {
 	Includes []string `json:"includes"`
 	Excludes []string `json:"excludes,omitempty"`
 	StashDir string   `json:"stash_dir,omitempty"`
+	LogDir   string   `json:"log_dir,omitempty"`
 }
 
 func Default() Config {
@@ -94,6 +95,41 @@ func ResolveStashDir(root string, cfg Config) (string, error) {
 		return "", errors.New("default stash dir resolved inside the working directory")
 	}
 	return stash, nil
+}
+
+func ResolveLogDir(root string, cfg Config) (string, error) {
+	if cfg.LogDir != "" {
+		logDir := cfg.LogDir
+		if !filepath.IsAbs(logDir) {
+			logDir = filepath.Join(root, logDir)
+		}
+		logDir, err := filepath.Abs(logDir)
+		if err != nil {
+			return "", err
+		}
+		if isWithin(root, logDir) || root == logDir {
+			return "", errors.New("log_dir must be outside the working directory")
+		}
+		return logDir, nil
+	}
+
+	configRoot, err := os.UserConfigDir()
+	if err != nil {
+		home, homeErr := os.UserHomeDir()
+		if homeErr != nil {
+			return "", err
+		}
+		configRoot = filepath.Join(home, ".config")
+	}
+	logDir := filepath.Join(configRoot, "llmshield", "logs")
+	logDir, err = filepath.Abs(logDir)
+	if err != nil {
+		return "", err
+	}
+	if isWithin(root, logDir) || root == logDir {
+		return "", errors.New("default log dir resolved inside the working directory")
+	}
+	return logDir, nil
 }
 
 func isWithin(root, path string) bool {

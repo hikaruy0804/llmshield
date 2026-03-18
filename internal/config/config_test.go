@@ -56,3 +56,35 @@ func TestLoadUsesDefaultIncludesWhenEmpty(t *testing.T) {
 		t.Fatalf("Load() includes len = %d, want %d", len(cfg.Includes), len(DefaultIncludePatterns))
 	}
 }
+
+func TestResolveLogDir_DefaultOutsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+
+	logDir, err := ResolveLogDir(root, Default())
+	if err != nil {
+		t.Fatalf("ResolveLogDir() error = %v", err)
+	}
+
+	if logDir == root {
+		t.Fatalf("logDir must not equal workspace root")
+	}
+	rel, err := filepath.Rel(root, logDir)
+	if err != nil {
+		t.Fatalf("filepath.Rel() error = %v", err)
+	}
+	if rel == "." || rel == ".." || rel == "" {
+		return
+	}
+	if len(rel) < 2 || rel[:2] != ".." {
+		t.Fatalf("logDir must be outside workspace, got rel=%q", rel)
+	}
+}
+
+func TestResolveLogDir_RejectsPathInsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+	cfg := Config{Includes: DefaultIncludePatterns, LogDir: ".logs"}
+
+	if _, err := ResolveLogDir(root, cfg); err == nil {
+		t.Fatal("ResolveLogDir() expected error for log dir inside workspace")
+	}
+}
